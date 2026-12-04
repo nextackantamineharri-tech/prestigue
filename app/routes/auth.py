@@ -5,6 +5,7 @@ from app.models.user import User, OTP, LoginHistory
 from app.forms.auth import RegistrationForm, LoginForm, OTPForm, ForgotPasswordForm, ResetPasswordForm, WithdrawalPinForm, ChangePasswordForm
 from app.services.notification_service import notify_registration, notify_otp
 from app.utils.security import check_login_lockout
+from app.utils.suspension import messaging_suspended
 from datetime import datetime, timedelta
 
 auth_bp = Blueprint('auth', __name__)
@@ -60,7 +61,8 @@ def login():
                 flash('Your account has been suspended. Please contact support.', 'danger')
                 return redirect(url_for('auth.login'))
             # Generate OTP instead of logging in immediately (unless admin)
-            if not user.is_admin:
+            # OTP is skipped while messaging is suspended (see config.MESSAGING_SUSPENDED_UNTIL)
+            if not user.is_admin and not messaging_suspended():
                 otp_code = OTP.generate_code()
                 otp = OTP(
                     user_id=user.id,
@@ -81,7 +83,9 @@ def login():
             else:
                 login_user(user, remember=form.remember.data)
                 flash('Login successful!', 'success')
-                return redirect(url_for('admin.dashboard'))
+                if user.is_admin:
+                    return redirect(url_for('admin.dashboard'))
+                return redirect(url_for('dashboard.index'))
         else:
             flash('Login Unsuccessful. Please check email and password', 'danger')
     return render_template('auth/login.html', title='Login', form=form)
@@ -92,9 +96,9 @@ def verify_otp():
         return redirect(url_for('main.index'))
     
     user_id = session.get('temp_user_id')
-    if not user_id:
+    if not user_id or messaging_suspended():
         return redirect(url_for('auth.login'))
-        
+
     user = User.query.get(user_id)
     form = OTPForm()
     
@@ -142,8 +146,8 @@ def verify_otp():
 def resend_otp():
     user_id = session.get('temp_user_id')
     current_app.logger.info(f"DEBUG: Resend OTP for user_id: {user_id}")
-    if not user_id:
-        current_app.logger.info("DEBUG: No user_id in session, redirecting to login")
+    if not user_id or messaging_suspended():
+        current_app.logger.info("DEBUG: No user_id in session or messaging suspended, redirecting to login")
         return redirect(url_for('auth.login'))
         
     user = User.query.get(user_id)

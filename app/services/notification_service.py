@@ -46,6 +46,10 @@ def _send_via_brevo(app, subject, recipients, html_content):
 
 def send_email(subject, recipients, template, **kwargs):
     """Generic send function — renders template and dispatches via Brevo HTTP API in background thread."""
+    from app.utils.suspension import messaging_suspended
+    if messaging_suspended():
+        current_app.logger.info(f"[Mail suspended] Skipped email '{subject}'")
+        return
     app = current_app._get_current_object()
     from app.models.user import SystemSettings
     settings = SystemSettings.get_settings()
